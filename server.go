@@ -24,6 +24,11 @@ const (
 	// in actionWindow, so a session can't churn the mail server.
 	actionLimit  = 10
 	actionWindow = 10 * time.Minute
+	// Each view of the account page costs an admin API call: at most viewLimit
+	// per account in viewWindow, so reloading in a loop can't use up the
+	// service token's rate limit.
+	viewLimit  = 30
+	viewWindow = time.Minute
 )
 
 type server struct {
@@ -101,6 +106,8 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", csp)
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -338,6 +345,10 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "index.html", http.StatusOK, v)
 		return
 	}
+	if !s.allow("view", sess.AccountID, viewLimit, viewWindow) {
+		s.renderError(w, r, http.StatusTooManyRequests, "unavailable")
+		return
+	}
 	st, err := s.svc.status(r.Context(), sess.AccountID)
 	if errors.Is(err, errNoAccount) {
 		s.clearCookie(w, sessionCookie)
@@ -421,27 +432,29 @@ func (s *server) postSession(w http.ResponseWriter, r *http.Request) (session, b
 	return sess, true
 }
 
-// allow applies the per-account action limit.
-func (s *server) allow(accountID string) bool {
+// allow applies a per-account limit (a sliding window, per replica). kind
+// separates the limits ("act", "view").
+func (s *server) allow(kind, accountID string, limit int, window time.Duration) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
-	recent := s.actions[accountID][:0]
-	for _, t := range s.actions[accountID] {
-		if now.Sub(t) < actionWindow {
+	key := kind + ":" + accountID
+	recent := s.actions[key][:0]
+	for _, t := range s.actions[key] {
+		if now.Sub(t) < window {
 			recent = append(recent, t)
 		}
 	}
-	if len(recent) >= actionLimit {
-		s.actions[accountID] = recent
+	if len(recent) >= limit {
+		s.actions[key] = recent
 		return false
 	}
-	s.actions[accountID] = append(recent, now)
+	s.actions[key] = append(recent, now)
 	// Forget idle accounts now and then.
 	if len(s.actions) > 10000 {
-		for id, ts := range s.actions {
+		for k, ts := range s.actions {
 			if len(ts) == 0 || now.Sub(ts[len(ts)-1]) >= actionWindow {
-				delete(s.actions, id)
+				delete(s.actions, k)
 			}
 		}
 	}
@@ -453,7 +466,7 @@ func (s *server) handleOn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.allow(sess.AccountID) {
+	if !s.allow("act", sess.AccountID, actionLimit, actionWindow) {
 		http.Redirect(w, r, "/?msg=unavailable", http.StatusSeeOther)
 		return
 	}
@@ -466,7 +479,7 @@ func (s *server) handleOff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.allow(sess.AccountID) {
+	if !s.allow("act", sess.AccountID, actionLimit, actionWindow) {
 		http.Redirect(w, r, "/?msg=unavailable", http.StatusSeeOther)
 		return
 	}

@@ -16,9 +16,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// store keeps who owns each address and the audit log.
+// querier is what the store needs from the pool or from a transaction.
+type querier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// store keeps who owns each address and the audit log. Inside locked() it
+// runs on the transaction that holds the account's lock.
 type store struct {
 	pool *pgxpool.Pool
+	q    querier
 }
 
 func openStore(ctx context.Context, c config) (*store, error) {
@@ -33,14 +41,36 @@ func openStore(ctx context.Context, c config) (*store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database settings: %w", err)
 	}
-	cfg.MaxConns = 3
+	cfg.MaxConns = 4
 	// Simple protocol so it also works behind pgbouncer in transaction mode.
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
-	return &store{pool: pool}, nil
+	return &store{pool: pool, q: pool}, nil
+}
+
+// locked runs fn while holding the account's lock, so that turning on, turning
+// off and the reconciliation never interleave for one account, on any replica.
+// The lock is a transaction-level advisory lock (it works behind pgbouncer in
+// transaction mode), and fn's queries run on that same transaction. The
+// transaction is committed even when fn fails: what fn did on the mail server
+// can't be rolled back, so the rows that describe it must stay.
+func (s *store) locked(ctx context.Context, accountID string, fn func(st *store) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('encaminha:' || $1, 0))`, accountID); err != nil {
+		return err
+	}
+	ferr := fn(&store{pool: s.pool, q: tx})
+	if err := tx.Commit(context.WithoutCancel(ctx)); err != nil && ferr == nil {
+		return err
+	}
+	return ferr
 }
 
 // check fails at startup when schema.sql wasn't applied.
@@ -70,7 +100,7 @@ func scanRows(rows pgx.Rows) ([]fwdRow, error) {
 
 // forAccount lists the account's addresses, the active one first.
 func (s *store) forAccount(ctx context.Context, accountID string) ([]fwdRow, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+fwdCols+` FROM forwards WHERE account_id = $1 ORDER BY status, address`, accountID)
+	rows, err := s.q.Query(ctx, `SELECT `+fwdCols+` FROM forwards WHERE account_id = $1 ORDER BY status, address`, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +108,7 @@ func (s *store) forAccount(ctx context.Context, accountID string) ([]fwdRow, err
 }
 
 func (s *store) byAddress(ctx context.Context, address string) (fwdRow, bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+fwdCols+` FROM forwards WHERE address = $1`, address)
+	rows, err := s.q.Query(ctx, `SELECT `+fwdCols+` FROM forwards WHERE address = $1`, address)
 	if err != nil {
 		return fwdRow{}, false, err
 	}
@@ -91,7 +121,7 @@ func (s *store) byAddress(ctx context.Context, address string) (fwdRow, bool, er
 
 // accounts lists every account that has an address.
 func (s *store) accounts(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT account_id FROM forwards ORDER BY account_id`)
+	rows, err := s.q.Query(ctx, `SELECT DISTINCT account_id FROM forwards ORDER BY account_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -103,8 +133,62 @@ var errTaken = errors.New("address or account already has a row")
 // insertActive claims the address for the account. The primary key and the
 // one-active-per-account index make two concurrent claims fail cleanly.
 func (s *store) insertActive(ctx context.Context, address, accountID, acct string) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO forwards (address, account_id, acct, status) VALUES ($1, $2, $3, 'active')`,
+	// A savepoint, so that a conflict doesn't abort the caller's transaction.
+	q, done := s.savepoint(ctx)
+	_, err := q.Exec(ctx, `INSERT INTO forwards (address, account_id, acct, status) VALUES ($1, $2, $3, 'active')`,
 		address, accountID, acct)
+	done(err)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return errTaken
+	}
+	return err
+}
+
+// savepoint returns a querier for one statement that may fail without
+// aborting the surrounding transaction, and a function to close it.
+func (s *store) savepoint(ctx context.Context) (querier, func(error)) {
+	tx, ok := s.q.(pgx.Tx)
+	if !ok {
+		return s.q, func(error) {}
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return tx, func(error) {}
+	}
+	return sp, func(err error) {
+		if err != nil {
+			sp.Rollback(ctx)
+		} else {
+			sp.Commit(ctx)
+		}
+	}
+}
+
+// insertLegacy records an address found on the mail server with no row (see
+// the sweep in reconcile.go), so the normal rules then apply to it.
+func (s *store) insertLegacy(ctx context.Context, address, accountID string, until time.Time) error {
+	q, done := s.savepoint(ctx)
+	_, err := q.Exec(ctx, `INSERT INTO forwards (address, account_id, acct, status, expires_at) VALUES ($1, $2, '', 'legacy', $3)`,
+		address, accountID, until)
+	done(err)
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return errTaken
+	}
+	return err
+}
+
+// promote makes an old address of the account its active one again (the
+// account went back to its old username during the grace period).
+func (s *store) promote(ctx context.Context, address, accountID, acct string) error {
+	q, done := s.savepoint(ctx)
+	tag, err := q.Exec(ctx, `UPDATE forwards SET status = 'active', expires_at = NULL, acct = $3, updated_at = now()
+		WHERE address = $1 AND account_id = $2 AND status = 'legacy'`, address, accountID, acct)
+	done(err)
+	if err == nil && tag.RowsAffected() != 1 {
+		return errTaken
+	}
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return errTaken
@@ -113,13 +197,13 @@ func (s *store) insertActive(ctx context.Context, address, accountID, acct strin
 }
 
 func (s *store) markLegacy(ctx context.Context, address, accountID string, until time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE forwards SET status = 'legacy', expires_at = $3, updated_at = now()
+	_, err := s.q.Exec(ctx, `UPDATE forwards SET status = 'legacy', expires_at = $3, updated_at = now()
 		WHERE address = $1 AND account_id = $2 AND status = 'active'`, address, accountID, until)
 	return err
 }
 
 func (s *store) remove(ctx context.Context, address, accountID string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM forwards WHERE address = $1 AND account_id = $2`, address, accountID)
+	_, err := s.q.Exec(ctx, `DELETE FROM forwards WHERE address = $1 AND account_id = $2`, address, accountID)
 	return err
 }
 
@@ -149,7 +233,7 @@ type auditEntry struct {
 }
 
 func (s *store) audit(ctx context.Context, e auditEntry) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO audit_log (account_id, acct, address, event, detail) VALUES ($1, $2, $3, $4, $5)`,
+	_, err := s.q.Exec(ctx, `INSERT INTO audit_log (account_id, acct, address, event, detail) VALUES ($1, $2, $3, $4, $5)`,
 		auditText(e.AccountID), auditText(e.Acct), auditText(e.Address), auditText(e.Event), auditText(e.Detail))
 	return err
 }

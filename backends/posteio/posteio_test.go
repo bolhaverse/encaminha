@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +53,28 @@ func (f *fakePoste) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	const prefix = "/admin/api/v1/boxes"
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == prefix:
+		// Search by substring, paged, sorted by address.
+		q := r.URL.Query()
+		paging, _ := strconv.Atoi(q.Get("paging"))
+		page, _ := strconv.Atoi(q.Get("page"))
+		if paging <= 0 || page <= 0 {
+			http.Error(w, "bad paging", http.StatusBadRequest)
+			return
+		}
+		var keys []string
+		for k := range f.boxes {
+			if strings.Contains(k, q.Get("query")) {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		last := max(1, (len(keys)+paging-1)/paging)
+		var res []map[string]any
+		for i := (page - 1) * paging; i < len(keys) && i < page*paging; i++ {
+			res = append(res, f.boxes[keys[i]])
+		}
+		json.NewEncoder(w).Encode(map[string]any{"page": page, "paging": paging, "last_page": last, "results_count": len(keys), "results": res})
 	case r.Method == http.MethodPost && r.URL.Path == prefix:
 		var in struct {
 			Email       string   `json:"email"`
@@ -117,6 +142,30 @@ func TestContract(t *testing.T) {
 			},
 		}
 	})
+}
+
+func TestList(t *testing.T) {
+	f, srv := newFake(t)
+	p := New(srv.URL, "admin@example.social", "secret", "example.social", srv.Client())
+	ctx := context.Background()
+	for i := range 450 { // three pages of 200
+		p.Create(ctx, backend.Forward{Address: fmt.Sprintf("u%03d@example.social", i), Target: "x@mail.example", Ref: "encaminha:1"})
+	}
+	f.put("box@example.social", map[string]any{"redirect_only": false, "redirect_to": []string{}})
+	f.put("team@example.social", map[string]any{"redirect_only": true, "redirect_to": []string{"a@x.example", "b@x.example"}})
+	f.put("x@other-example.social", map[string]any{"redirect_only": true, "redirect_to": []string{"a@x.example"}})
+	list, err := p.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 450 {
+		t.Fatalf("List = %d forwards, want 450", len(list))
+	}
+	for _, fw := range list {
+		if !fw.ForwardOnly || fw.Ref != "encaminha:1" || !strings.HasSuffix(fw.Address, "@example.social") {
+			t.Fatalf("bad entry %+v", fw)
+		}
+	}
 }
 
 func TestMultiTargetRedirectIsNotOurs(t *testing.T) {
@@ -221,6 +270,17 @@ func TestLive(t *testing.T) {
 	f, err := p.Get(ctx, addr)
 	if err != nil || !f.ForwardOnly || f.Ref != ref || f.Target != "encaminha-livetest@example.com" {
 		t.Fatalf("Get after = %+v %v", f, err)
+	}
+	list, err := p.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	found := false
+	for _, fw := range list {
+		found = found || (fw.Address == addr && fw.Ref == ref)
+	}
+	if !found {
+		t.Fatalf("List (%d forwards) lacks %s", len(list), addr)
 	}
 	if err := p.Create(ctx, backend.Forward{Address: addr, Target: "other@example.com", Ref: "encaminha:other"}); !errors.Is(err, backend.ErrExists) {
 		t.Fatalf("second Create = %v", err)

@@ -21,6 +21,9 @@ type Memory struct {
 	boxes  map[string]backend.Forward
 	// Fail, when set, is returned by every call (to test failures).
 	Fail error
+	// CreateThenFail, when set, is returned by Create after it created the
+	// address, like a timeout after the mail server already did the work.
+	CreateThenFail error
 }
 
 func New(domain string) *Memory {
@@ -57,7 +60,22 @@ func (m *Memory) Create(_ context.Context, f backend.Forward) error {
 	}
 	f.ForwardOnly = true
 	m.boxes[f.Address] = f
-	return nil
+	return m.CreateThenFail
+}
+
+func (m *Memory) List(_ context.Context) ([]backend.Forward, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Fail != nil {
+		return nil, m.Fail
+	}
+	var out []backend.Forward
+	for _, f := range m.boxes {
+		if f.ForwardOnly {
+			out = append(out, f)
+		}
+	}
+	return out, nil
 }
 
 func (m *Memory) Delete(_ context.Context, address, ref string) error {

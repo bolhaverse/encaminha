@@ -59,6 +59,15 @@ type Backend interface {
 	Delete(ctx context.Context, address, ref string) error
 }
 
+// Lister is optional. A backend that can list the forward-only addresses of
+// its domain lets the reconciliation find forwards that encaminha created but
+// lost track of (a timeout after the mail server had already created one, a
+// lost database), so they don't outlive their accounts.
+type Lister interface {
+	// List returns every forward-only address of the domain, with its Ref.
+	List(ctx context.Context) ([]Forward, error)
+}
+
 // Config is what a backend gets at startup.
 type Config struct {
 	// Domain is the only domain the backend may touch, in lower case.
@@ -143,17 +152,37 @@ func CheckForward(f Forward, domain string) error {
 	return CheckTarget(f.Target, domain)
 }
 
-// CheckTarget accepts a plain address (local@domain.tld) outside domain.
+// CheckTarget accepts a plain address (local@host.tld) outside domain and its
+// subdomains. The local part is kept to the characters real addresses use.
 func CheckTarget(target, domain string) error {
-	if len(target) > 254 || strings.ContainsAny(target, " \t\r\n<>(),;:\"[]\\") {
+	if len(target) > 254 {
 		return fmt.Errorf("bad target")
 	}
 	local, d, ok := strings.Cut(target, "@")
-	if !ok || local == "" || strings.Contains(d, "@") || !strings.Contains(d, ".") ||
-		strings.HasPrefix(d, ".") || strings.HasSuffix(d, ".") || strings.Contains(d, "..") {
+	if !ok || local == "" || len(local) > 64 || strings.HasPrefix(local, ".") || strings.HasSuffix(local, ".") || strings.Contains(local, "..") {
 		return fmt.Errorf("bad target")
 	}
-	if strings.EqualFold(d, domain) {
+	for _, r := range local {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._+-", r)) {
+			return fmt.Errorf("bad target")
+		}
+	}
+	d = strings.ToLower(d)
+	labels := strings.Split(d, ".")
+	if len(labels) < 2 || len(d) > 253 {
+		return fmt.Errorf("bad target")
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") {
+			return fmt.Errorf("bad target")
+		}
+		for _, r := range l {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return fmt.Errorf("bad target")
+			}
+		}
+	}
+	if d == domain || strings.HasSuffix(d, "."+domain) {
 		return fmt.Errorf("target in the forwarding domain")
 	}
 	return nil

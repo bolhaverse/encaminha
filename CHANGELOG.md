@@ -3,6 +3,20 @@
 All notable changes to encaminha. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/encaminha:<version>-<build>`.
 
+## 0.1.1 — 2026-11-07
+
+Fixes from the security review before the first release.
+
+- Turning on, turning off and the reconciliation now take a per-account lock in the database, so they never interleave for one account on any replica.
+- When the mail server fails in a way that doesn't say whether the address was created (a timeout), the app asks it what happened and keeps tracking the address instead of losing it.
+- The reconciliation also looks on the mail server for forwards it created but lost track of: it adopts the account's own address back and removes the rest, so no forward outlives its account.
+- Going back to the old username during the grace period makes the old address active again.
+- The account page no longer shows an address that someone else changed on the mail server as yours.
+- A limit on account page views per account, so reloading in a loop can't use up the service token's rate limit.
+- The reconciliation stops if too many accounts look deleted in one run (more likely a proxy answering for the instance than real deletions).
+- Stricter destination e-mails: subdomains of the forwarding domain and unusual characters are refused.
+- `Strict-Transport-Security` and `Permissions-Policy` headers; tests run with the race detector in CI.
+
 ## 0.1.0 — 2026-11-07
 
 First version.

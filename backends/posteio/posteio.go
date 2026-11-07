@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,7 +96,7 @@ func (p *Poste) do(ctx context.Context, method, path string, body any) (*http.Re
 		}
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, p.api+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, p.api+path, rd) // #nosec G704 -- p.api is the configured server; addresses are checked and path-escaped
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +144,48 @@ func (p *Poste) Get(ctx context.Context, address string) (backend.Forward, error
 		f.ForwardOnly, f.Target = true, b.RedirectTo[0]
 	}
 	return f, nil
+}
+
+// List pages through the boxes of the domain and returns its redirect-only
+// boxes to exactly one address (the only kind encaminha makes).
+func (p *Poste) List(ctx context.Context) ([]backend.Forward, error) {
+	var out []backend.Forward
+	for page := 1; page <= 1000; page++ {
+		q := url.Values{"query": {"@" + p.domain}, "paging": {"200"}, "page": {strconv.Itoa(page)}}
+		resp, err := p.do(ctx, http.MethodGet, "/boxes?"+q.Encode(), nil)
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			Page     int   `json:"page"`
+			LastPage int   `json:"last_page"`
+			Results  []box `json:"results"`
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, &statusError{"list boxes", resp.StatusCode}
+		}
+		err = json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&res)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("poste.io list boxes: %w", err)
+		}
+		for _, b := range res.Results {
+			addr := strings.ToLower(b.Address)
+			if backend.CheckAddress(addr, p.domain) != nil || !b.RedirectOnly || len(b.RedirectTo) != 1 {
+				continue
+			}
+			f := backend.Forward{Address: addr, Target: b.RedirectTo[0], Name: b.Name, ForwardOnly: true}
+			if b.ReferenceID != nil {
+				f.Ref = *b.ReferenceID
+			}
+			out = append(out, f)
+		}
+		if res.LastPage <= page || len(res.Results) == 0 {
+			return out, nil
+		}
+	}
+	return nil, errors.New("poste.io list boxes: too many pages")
 }
 
 func (p *Poste) Create(ctx context.Context, f backend.Forward) error {

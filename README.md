@@ -26,17 +26,18 @@ This app creates addresses on a mail server with an admin credential, so it is t
   - `trivy`: critical vulnerabilities that have a fix, secrets and misconfigurations in the repository.
 - Informative (reported, not blocking): `semgrep`, `gosec`, `hadolint` (Dockerfile), `yamllint`, and `poutine` (security of the CI pipeline itself).
 
-**The test suite.** The flow tests run the real HTTP handlers end to end against a fake Mastodon server, the in-memory backend and PostgreSQL. They also pass with the race detector (`go test -race`, run locally).
+**The test suite.** The flow tests run the real HTTP handlers end to end against a fake Mastodon server, the in-memory backend and PostgreSQL. CI runs them with the race detector (`go test -race`).
 
 - the sign-in: PKCE, a forged or replayed `state`, a callback without a sign-in started in that browser, access denied on the instance, and that the person's token is revoked;
 - forms: CSRF token, `Sec-Fetch-Site` and `Origin` checks, no session, sign-out, `GET` changes nothing, a limit on actions per account;
+- concurrency and failures: turning on and off at once while the reconciliation runs (the mail server and the database must agree at the end), a create that timed out after the mail server did it, a create whose outcome is unknown (the address stays tracked and can be turned off);
 - turning on: the criteria (each one, the boundaries, HTML-only bios and fields), blocked accounts (suspended, disabled, limited, unapproved, unconfirmed, remote), reserved addresses, targets that loop back to the domain or to a refused domain, an e-mail that changed between the page and the click, eight requests at once, and a mail server failure that must not leave the address claimed;
 - never touching what isn't ours: an existing mailbox, an unmarked alias, another account's forward, another account's old address in its grace period;
-- the reconciliation: new e-mail, inactive and deleted accounts, criteria that regress (the forward stays), a rename and the end of its grace period, a rename to an address that is taken, addresses an admin removed or changed, failures of the instance (nothing is removed on a 5xx or on a 404 that isn't Mastodon's own), and the lease that keeps two replicas from running it at once;
+- the reconciliation: new e-mail, inactive and deleted accounts, criteria that regress (the forward stays), a rename and the end of its grace period, a rename to an address that is taken, addresses an admin removed or changed, forwards found on the mail server with no record here (adopted when they are the account's own address, removed otherwise, others' addresses left alone), going back to the old username during the grace period, the brake on mass removals, failures of the instance (nothing is removed on a 5xx or on a 404 that isn't Mastodon's own), and the lease that keeps two replicas from running it at once;
 - the backend contract (`backend/backendtest`), run on every backend: missing addresses, creating never replaces a forward or a mailbox, deleting never touches a mailbox or someone else's forward, only the configured domain is reachable, bad input (no owner, header injection, loops, upper case, odd characters) creates nothing. The Poste.io backend also runs it against a fake Poste.io built from the real server's answers, checks that it only calls the box endpoints and nothing outside the domain, and has a live test against a real server (`TestLive`, opt-in), run before the first release;
 - configuration validation, cookie encryption (tampering, another key, a value moved to another cookie), the translations (same keys and placeholders in both languages) and the release notes.
 
-**Reviews.** Before the first release, the project's own review against OWASP ASVS, focused on the mail server credential, the confirmation of the destination e-mail and the forms. These are what we checked; they are not an outside audit and don't certify anything.
+**Reviews.** Before the first release, an independent security code review against OWASP ASVS, focused on the mail server credential, the confirmation of the destination e-mail, the forms and races between replicas. It found nothing critical or high; its medium and low findings (forwards that could be left untracked after a timeout or a race, a status page trusting a box it doesn't own, a rename back getting stuck, unlimited page views, no brake on mass removals, loose destination checks, missing headers) were fixed in 0.1.1, each with a regression test (`review_test.go`). These are what we checked; they are not an outside audit and don't certify anything.
 
 **Reporting a vulnerability.** Write to contato@gutocarvalho.net. Please don't open a public issue for it.
 
@@ -75,7 +76,8 @@ This app creates addresses on a mail server with an admin credential, so it is t
 - The owner of an address is the account **id**, which never changes, not the username.
 - The session and the sign-in state live in the browser, in cookies encrypted and authenticated with AES-GCM (`__Host-` prefix, `Secure`, `HttpOnly`, `SameSite=Lax`), so replicas need no shared memory.
 - The confirmation form carries a tag of the e-mail shown on the page (an HMAC of the account id and the e-mail). If the account's e-mail changes before the click, nothing is created and the page shows the new one.
-- Creating an address: claim it in the database (a unique key per address and one active address per account), check the mail server, create it there, and undo the claim if the mail server fails.
+- Every change for one account (turning on or off, the reconciliation) runs under a per-account lock in PostgreSQL (a transaction-level advisory lock, which works behind pgbouncer), so replicas never interleave.
+- Creating an address: claim it in the database (a unique key per address and one active address per account), check the mail server, create it there. If the mail server clearly failed, the claim is undone; if the outcome is unknown (a timeout), the app asks the mail server and keeps tracking the address.
 - At bolha, the app runs in Kubernetes behind the same edge as the other services (nginx, BunkerWeb, Anubis on the pages).
 
 ## Criteria and rules
@@ -99,7 +101,7 @@ The address is the username in lower case. It is refused when it is reserved (th
 
 ### Reconciliation
 
-Every 6 hours (`ENCAMINHA_RECONCILE_EVERY`; `0` turns it off), one replica (a lease in the database) goes through the accounts that have an address, one admin API call each, half a second apart:
+Every 6 hours (`ENCAMINHA_RECONCILE_EVERY`; `0` turns it off), one replica (a lease in the database) first lists the forwards on the mail server marked `encaminha:<id>` that have no record here (backends that can list), and records them; then it goes through the accounts that have an address, one admin API call each, half a second apart, each under the account's lock:
 
 | Situation | What happens |
 |---|---|
@@ -109,6 +111,9 @@ Every 6 hours (`ENCAMINHA_RECONCILE_EVERY`; `0` turns it off), one replica (a le
 | An old address is past its grace period | It is removed |
 | An admin removed the address on the mail server, or turned it into something else | The app forgets it and doesn't touch the mail server |
 | The instance fails (5xx, timeout, 429, a 404 that isn't Mastodon's own) | Nothing changes for that account; on a 429 the run stops |
+| A forward marked as ours has no record here (a lost database, a timeout) | It is adopted if it is the account's own address, removed otherwise |
+| The account went back to its old username during the grace period | The old address is active again |
+| More than 5 accounts (or a fifth of them) look deleted in one run | The run stops without removing more: more likely a proxy answering for the instance |
 | The account no longer meets a criterion | Nothing: criteria only apply when turning on |
 
 `encaminha -reconcile` runs it once and prints the report.
@@ -172,7 +177,7 @@ The token can read the e-mail of every account of the instance: keep it in a Sec
 | `ENCAMINHA_POSTEIO_USER` | An admin of Poste.io |
 | `ENCAMINHA_POSTEIO_PASSWORD` | Its password (or `ENCAMINHA_POSTEIO_PASSWORD_FILE`) |
 
-A forward is a "redirect only" box: `POST /admin/api/v1/boxes` with `redirectTo` and no password, with `referenceId` set to `encaminha:<account id>`. The backend only calls `GET`/`DELETE /admin/api/v1/boxes/{address}` and `POST /admin/api/v1/boxes`.
+A forward is a "redirect only" box: `POST /admin/api/v1/boxes` with `redirectTo` and no password, with `referenceId` set to `encaminha:<account id>`. The backend only calls `GET`/`DELETE /admin/api/v1/boxes/{address}`, `POST /admin/api/v1/boxes` and, for the reconciliation, `GET /admin/api/v1/boxes?query=@<domain>` (paged).
 
 The open source edition of Poste.io gives the API only to **super admins** (a domain admin gets 403), so this credential can reach every domain of the server. The backend refuses any address outside `ENCAMINHA_DOMAIN` before calling the API, and the contract tests check it. Keep the password in a Secret.
 
@@ -198,6 +203,7 @@ func init() {
 // Get(ctx, address) (backend.Forward, error)   ErrNotFound when nothing has that address
 // Create(ctx, backend.Forward) error           ErrExists if the address exists in any form; never replace
 // Delete(ctx, address, ref) error              only a forward-only address with that ref; ErrNotOurs otherwise
+// List(ctx) ([]backend.Forward, error)         optional (backend.Lister): every forward-only address of the domain
 ```
 
 Then:
@@ -205,7 +211,8 @@ Then:
 1. Add `backends/all/mymail.go` with `//go:build !no_mymail` and a blank import of your package.
 2. Call `backend.CheckAddress` (and `backend.CheckForward` in Create) before every call to the mail server.
 3. Run the contract in your tests, with a fake of your mail server: `backendtest.Run(t, func(t *testing.T) backendtest.Setup {...})`. `Setup` asks for two helpers that plant a mailbox and an alias the app didn't make, so the contract can check they are never touched.
-4. If you can, add an opt-in test against a real server, like `TestLive` in `backends/posteio`.
+4. If the mail server can list addresses, implement `backend.Lister` too: the reconciliation then finds forwards the app lost track of.
+5. If you can, add an opt-in test against a real server, like `TestLive` in `backends/posteio`.
 
 Keep the mail server as the place that holds the target e-mail: the app's database doesn't store e-mails.
 
@@ -218,21 +225,24 @@ psql -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'change-me'" -c "CREAT
 psql -U postgres -d encaminha -f schema.sql
 ```
 
-It works behind pgbouncer in transaction mode (simple protocol, 3 connections per replica; the lease is a row, not an advisory lock).
+It works behind pgbouncer in transaction mode (simple protocol, 4 connections per replica). The reconciliation lease is a row; the per-account lock is a transaction-level advisory lock, held while one account's change runs, which pgbouncer keeps on one server connection for that transaction.
 
 If the database is lost, the forwards keep working on the mail server. When a person turns theirs on again, the app finds its own forward (same owner mark) and adopts it instead of refusing it.
 
 ### Audit log
 
-`audit_log` has one row per event, with the account id, username, address and time: `on` (`adopted` when an existing forward of the account was taken over), `off`, `refused` (`reserved`, `taken`), `removed` (with the reason: `suspended`, `silenced`, `disabled`, `unapproved`, `gone`, `bad_target`…), `renamed`, `target` (the e-mail changed; the e-mails themselves are not logged), `expired` and `forgotten` (`missing`, `conflict`). Never e-mail addresses of the person, tokens or IPs.
+`audit_log` has one row per event, with the account id, username, address and time: `on` (`adopted` when an existing forward of the account was taken over), `off`, `refused` (`reserved`, `taken`), `removed` (with the reason: `suspended`, `silenced`, `disabled`, `unapproved`, `gone`, `bad_target`…), `renamed`, `target` (the e-mail changed; the e-mails themselves are not logged), `expired`, `forgotten` (`missing`, `conflict`) and `found` (a forward marked as ours with no record, see the reconciliation). Never e-mail addresses of the person, tokens or IPs.
 
 ## Security notes
 
 - The mail server credential is the sensitive part: every backend call checks the domain first, Create never replaces, Delete only removes forward-only addresses with the account's owner mark.
 - The forward only goes to the e-mail the person saw and confirmed (the e-mail tag in the form).
 - Forms are `POST` only, with the session's CSRF token; requests with `Sec-Fetch-Site` other than `same-origin` or an `Origin` other than `ENCAMINHA_URL` are refused before reading the body. Bodies are capped at 16 KiB.
-- At most 10 on/off actions per account in 10 minutes, per replica, so a session can't churn the mail server. Rate limiting by IP is expected at the edge.
-- Strict CSP (`default-src 'none'`, no inline script or style), `frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- At most 10 on/off actions per account in 10 minutes and 30 views of the account page per minute, per replica, so a session can't churn the mail server or use up the service token's rate limit at the instance. Rate limiting by IP is expected at the edge.
+- The reconciliation stops when too many accounts look deleted at once, and treats only Mastodon's own JSON 404 as "deleted".
+- Destination e-mails: a plain address, outside the forwarding domain and its subdomains, with the usual characters only. Mastodon confirms e-mail changes, and unconfirmed accounts are refused.
+- Strict CSP (`default-src 'none'`, no inline script or style), `frame-ancestors 'none'`, HSTS, `Permissions-Policy`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- `ENCAMINHA_DB_SSLMODE=require` encrypts but doesn't check the server's certificate; use `verify-full` when the database has a certificate you can check (at bolha, pgbouncer is reached on the internal mesh without TLS).
 - The session lasts an hour. Signing out removes the cookie; a copied cookie stays valid until it expires (there is no server-side session to revoke), and the CSRF token is still needed to act with it.
 
 ## Versions

@@ -95,7 +95,7 @@ func (m *mastodon) exchangeCode(ctx context.Context, code, verifier string) (str
 		"code_verifier": {verifier},
 		"scope":         {oauthScope},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.base+"/oauth/token", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.base+"/oauth/token", strings.NewReader(form.Encode())) // #nosec G704 -- m.base is the configured instance; ids are path-escaped
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +115,7 @@ func (m *mastodon) exchangeCode(ctx context.Context, code, verifier string) (str
 // whoami returns the account id of the person's token (verify_credentials
 // accepts the profile scope since Mastodon 4.3).
 func (m *mastodon) whoami(ctx context.Context, token string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.base+"/api/v1/accounts/verify_credentials", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.base+"/api/v1/accounts/verify_credentials", nil) // #nosec G704 -- m.base is the configured instance; ids are path-escaped
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +137,7 @@ func (m *mastodon) revoke(token string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	form := url.Values{"client_id": {m.clientID}, "client_secret": {m.clientSecret}, "token": {token}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.base+"/oauth/revoke", strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.base+"/oauth/revoke", strings.NewReader(form.Encode())) // #nosec G704 -- m.base is the configured instance; ids are path-escaped
 	if err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ type adminAccount struct {
 
 func (m *mastodon) adminAccount(ctx context.Context, id string) (adminAccount, error) {
 	var a adminAccount
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.base+"/api/v1/admin/accounts/"+url.PathEscape(id), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.base+"/api/v1/admin/accounts/"+url.PathEscape(id), nil) // #nosec G704 -- m.base is the configured instance; ids are path-escaped
 	if err != nil {
 		return a, err
 	}
