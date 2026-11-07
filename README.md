@@ -163,7 +163,7 @@ Put `client_id` and `client_secret` in `ENCAMINHA_MASTODON_CLIENT_ID` and `ENCAM
 
 ### Service account
 
-The app reads the e-mail, the status and the profile with the admin API. Create a dedicated account (at bolha, `encaminhabot`, marked as a bot), give it a role whose only permission is **Manage Users** (needed for `admin:read:accounts`), and create a token with only the `admin:read:accounts` scope: in Preferences, Development, New application, scope `admin:read:accounts`, then copy "Your access token". Put it in `ENCAMINHA_MASTODON_ADMIN_TOKEN`.
+The app reads the e-mail, the status and the profile with the admin API. Create a dedicated account (at bolha, `encaminha`, marked as a bot), give it a role whose only permission is **Manage Users** (needed for `admin:read:accounts`), and create a token with only the `admin:read:accounts` scope: in Preferences, Development, New application, scope `admin:read:accounts`, then copy "Your access token". Put it in `ENCAMINHA_MASTODON_ADMIN_TOKEN`.
 
 The token can read the e-mail of every account of the instance: keep it in a Secret, and don't give it any write scope. The app never writes to the instance.
 
@@ -297,4 +297,4 @@ AGPL-3.0, see [LICENSE](LICENSE). Fonts: see [NOTICE](NOTICE).
 
 ## Bot account
 
-The app's account on bolha.us, @encaminhabot, is marked as a bot and uses [`docs/bot-avatar.png`](docs/bot-avatar.png) as its avatar, in the style of the other bolha.us bots.
+The app's account on bolha.us, @encaminha, is marked as a bot and uses [`docs/bot-avatar.png`](docs/bot-avatar.png) as its avatar, in the style of the other bolha.us bots.
