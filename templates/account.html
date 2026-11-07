@@ -1,0 +1,48 @@
+{{template "head" .}}
+<form method="post" action="/logout" class="session">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <span>{{tr .T "signed_in_as" .Acct}}</span> <button type="submit" class="link">{{.T.logout}}</button>
+</form>
+{{if .ActiveLine}}
+<section class="card ok">
+  <h1>{{.T.active_title}}</h1>
+  <p class="lede">{{.ActiveLine}}</p>
+  {{if .St.Active.Stale}}<p class="note">{{.T.stale}}</p>{{end}}
+  {{range .Legacy}}<p class="note">{{.}}</p>{{end}}
+  <form method="post" action="/off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="secondary">{{.T.off_button}}</button>
+  </form>
+  <p class="note">{{.T.off_note}}</p>
+</section>
+{{else}}
+{{range .Legacy}}<p class="note">{{.}}</p>{{end}}
+{{if .Problem}}<p class="flash err">{{.Problem}}</p>{{end}}
+{{if .Confirm}}
+<section class="card">
+  <h1>{{.T.confirm_title}}</h1>
+  <p class="lede">{{.Confirm}}</p>
+  <p><strong>{{.T.confirm_q}}</strong></p>
+  <form method="post" action="/on">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="tag" value="{{.St.EmailTag}}">
+    <button type="submit">{{.T.confirm_yes}}</button>
+  </form>
+  <p class="note">{{.T.confirm_no}} <a href="{{.Instance}}/auth/edit">{{tr .T "edit_account" .InstanceHost}}</a> {{.T.confirm_no2}}</p>
+</section>
+{{end}}
+{{if not .St.Blocked}}
+<section>
+<h2>{{.T.checks_title}}</h2>
+<ul class="checks">{{range .Items}}
+  <li class="{{if .OK}}yes{{else}}no{{end}}"><span class="mark" aria-hidden="true">{{if .OK}}✓{{else}}✗{{end}}</span>
+    <span>{{.Label}}{{if .Detail}} <span class="detail">— {{.Detail}}</span>{{end}}</span>
+    <span class="sr">{{if .OK}}{{$.T.ok}}{{else}}{{$.T.missing}}{{end}}</span></li>{{end}}
+</ul>
+{{if not .St.Eligible}}<p>{{.T.not_yet}}</p>{{end}}
+<p class="note">{{.T.rules_active}}</p>
+</section>
+{{end}}
+{{end}}
+<p class="note">{{.T.keep}}</p>
+{{template "foot" .}}

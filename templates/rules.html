@@ -1,0 +1,6 @@
+{{define "rules"}}<section>
+<h2>{{.T.rules_title}}</h2>
+<p>{{.T.rules_lede}}</p>
+<ul class="rules">{{range .Rules}}<li>{{.}}</li>{{end}}</ul>
+<p class="note">{{.T.rules_active}}</p>
+</section>{{end}}
