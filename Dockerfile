@@ -17,7 +17,7 @@ RUN CGO_ENABLED=0 go build -trimpath -tags no_memory -ldflags="-s -w -X main.bui
 # distroless static: no shell, ca-certs + a nonroot user, tiny.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /encaminha /encaminha
-USER nonroot:nonroot
+USER 65532:65532  # distroless "nonroot"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD ["/encaminha", "-healthcheck"]
 ENTRYPOINT ["/encaminha"]
