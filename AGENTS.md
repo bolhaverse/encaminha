@@ -21,12 +21,16 @@ go vet ./...
 go test ./...         # without ENCAMINHA_TEST_DB_HOST the flow tests skip themselves
 ```
 
+That run is **not** enough for a change to criteria, pages, forms or the reconciliation: the
+flow tests (`flow_test.go`, `reconcile_test.go`, `review_test.go`) only run with the database
+below.
+
 With a database (what CI runs). The tests **delete every row of `forwards`**, so they refuse a
 database whose name does not end in `_test` (`mustBeTestDB` in `harness_test.go`). Use a port of
 your own and chain with `&&`; no `psql` is needed on the host:
 
 ```sh
-P=55621   # any free port
+P=55621   # any free port: check `docker ps` first
 docker run -d --name encaminha-pg-$P -p $P:5432 -e POSTGRES_PASSWORD=admin postgres:17-alpine &&
   until docker exec encaminha-pg-$P pg_isready -U postgres -q; do sleep 1; done &&
   docker exec encaminha-pg-$P psql -q -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha_test" &&
@@ -119,22 +123,34 @@ these is a bug, even if a test does not catch it yet.
 0. **Check it is not there already.** The criteria are `age`, `avatar`, `bio`, `fields`,
    `followers`, `posts` (`criteria` in `rules.go`); grep `i18n.go` for the label. For a backend,
    list `backends/`.
-1. Field in `criteria`, its env var in `loadConfig` (`intEnv`/`boolEnv` with bounds), a default
-   in `TestConfig`, the line in `.env.example` and the README table.
-2. The check in `criteria.evaluate`, from what `adminAccount` already has (one admin API call per
-   page view; don't add calls).
-3. Labels in `server.go` `rules` and `items`, texts in both languages in `i18n.go`.
-4. Cases in `TestCriteria` (met, not met, the boundary) and the home page text in
-   `TestHomeListsTheCriteria` (both languages).
-5. A new backend: follow "Writing a backend" in the README; it must pass `backendtest.Run`
+1. Field in `criteria`, its env var in `loadConfig` (`intEnv`/`boolEnv` with bounds). **Default
+   off** (0 or false), so existing installs don't tighten silently. In `TestConfig`, add it to
+   both tables: the defaults check and the map of rejected values (e.g. `-1`). Add the line to
+   `.env.example`.
+2. The check in `criteria.evaluate`, from the same `GET /api/v1/admin/accounts/:id` response:
+   `adminAccount` in `mastodon.go` decodes only the fields in use, so add the JSON field there if
+   it is not decoded yet. Never a new API call (each page view already costs one).
+3. Labels in `server.go`, in **both** `rules` (home page) and `items` (account page, with the
+   "what is missing" detail), texts in both languages in `i18n.go`.
+4. Tests:
+   - `TestCriteria`: met, not met, the boundary (and its `len(cs) != 6` count);
+   - `TestEveryCriterionHasLabels` fails until step 3 is done for both pages and languages;
+   - `TestHomeListsTheCriteria` (home text, both languages) and `TestCriteriaNotMet` (account
+     page shows what is missing; `POST /on` is refused);
+   - enable it in `testConfig` (`harness_test.go`) and give `eligible()` a passing value, or
+     every flow test that turns a forward on fails.
+5. README, in two places: the "Criteria and rules" table and the Criteria row of the
+   Configuration table.
+6. A new backend: follow "Writing a backend" in the README; it must pass `backendtest.Run`
    against a fake of the server, plus a test that it never calls outside the domain.
-6. `gofmt`, `go vet`, the tests with a database.
+7. `gofmt`, `go vet`, and the tests **with the database** (the no-DB run skips the flow tests).
 
 ## Releasing
 
 - `VERSION` holds `X.Y.Z`; CI adds the pipeline number (`X.Y.Z-BUILD`), a local build is `X.Y.Z-dev`.
 - Every version needs its `CHANGELOG.md` entry (`TestChangelog`); it is also `/release-notes`,
-  so write it for the people who use the site.
+  so write it for the people who use the site. Changes not released yet go under
+  `## Unreleased` at the top (`internal/relnotes` skips that section).
 - A schema change says so in the changelog: installs must re-run `schema.sql` as the owner.
 - Code, comments, commits and the README in English. Small commits with a message that says why.
 

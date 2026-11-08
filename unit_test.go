@@ -254,3 +254,36 @@ func TestNoInlineScriptOrStyle(t *testing.T) {
 		t.Errorf("CSP allows inline code: %s", csp)
 	}
 }
+
+// TestEveryCriterionHasLabels: each enabled criterion is listed on the home
+// page (server.rules) and gets a label on the account page (server.items), in
+// both languages. A new criterion missing from either fails here.
+func TestEveryCriterionHasLabels(t *testing.T) {
+	cfg := testConfig("https://example.social")
+	cfg.location = time.UTC
+	s := &server{cfg: cfg}
+	// An account that fails every criterion, so the details show too.
+	a := account(t, func(a map[string]any) {
+		a["created_at"] = time.Now().Add(-day).UTC().Format(time.RFC3339)
+		p := a["account"].(map[string]any)
+		p["avatar"], p["note"], p["fields"], p["followers_count"], p["statuses_count"] = "", "", []any{}, 0, 0
+	})
+	checks := cfg.criteria.evaluate(a, time.Now())
+	for _, lang := range []string{"en", "pt-BR"} {
+		v := viewData{T: strs(lang), Lang: lang}
+		rules := s.rules(v.T)
+		if len(rules) != len(checks) {
+			t.Errorf("%s: home page lists %d criteria, evaluate has %d", lang, len(rules), len(checks))
+		}
+		for i, r := range rules {
+			if strings.TrimSpace(r) == "" {
+				t.Errorf("%s: home page criterion %d has no text", lang, i)
+			}
+		}
+		for i, it := range s.items(v, checks) {
+			if strings.TrimSpace(it.Label) == "" || it.OK {
+				t.Errorf("%s: %s: label %q, OK=%v", lang, checks[i].Key, it.Label, it.OK)
+			}
+		}
+	}
+}
