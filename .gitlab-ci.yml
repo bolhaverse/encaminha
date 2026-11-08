@@ -22,8 +22,8 @@ test:
   before_script:
     - apt-get update -qq && apt-get install -y -qq postgresql-client >/dev/null
     - until pg_isready -h postgres -U postgres; do sleep 1; done
-    - psql -h postgres -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha"
-    - psql -h postgres -U postgres -d encaminha -v ON_ERROR_STOP=1 -f schema.sql
+    - psql -h postgres -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha_test"
+    - psql -h postgres -U postgres -d encaminha_test -v ON_ERROR_STOP=1 -f schema.sql
   script:
     - go vet ./...
     - test -z "$(gofmt -l .)"

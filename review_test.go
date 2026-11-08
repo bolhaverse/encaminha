@@ -276,3 +276,36 @@ func TestHeaders(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditLogHasNoEmail: the audit log names accounts and addresses, never
+// the person's e-mail (the target lives only on the mail server).
+func TestAuditLogHasNoEmail(t *testing.T) {
+	h := newHarness(t)
+	id := h.newAccount("lia")
+	h.activate(id)
+	h.masto.set(id, func(a map[string]any) { a["email"] = "lia.new@mail.example" })
+	h.reconcile()
+	if err := h.svc.deactivate(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := h.svc.db.pool.Query(context.Background(),
+		`SELECT account_id || ' ' || acct || ' ' || address || ' ' || event || ' ' || detail FROM audit_log WHERE account_id = $1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatal(err)
+		}
+		n++
+		if strings.Contains(line, "mail.example") {
+			t.Errorf("audit log holds an e-mail: %q", line)
+		}
+	}
+	if n < 3 { // on, target, off
+		t.Fatalf("expected the on, target and off events, got %d rows", n)
+	}
+}

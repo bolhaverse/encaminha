@@ -268,17 +268,23 @@ What changed in each version is in [CHANGELOG.md](CHANGELOG.md), served as `/rel
 
 ## Development
 
+Changing the code, by hand or with a coding agent? Read [AGENTS.md](AGENTS.md) first: the
+commands (with a throwaway test database), a map of the files and tests, and the rules a change
+must keep (never replace or remove an address that isn't the account's own, only forward to the
+confirmed e-mail, no e-mail in the database, no inline script, both languages), each with the
+test that guards it. `CLAUDE.md` only points to it.
+
 ```sh
 go vet ./... && gofmt -l .
 go test ./...    # unit and backend tests; the flow tests skip without a database
 ```
 
-The flow tests run against a fake Mastodon, the in-memory backend and a real PostgreSQL:
+The flow tests run against a fake Mastodon, the in-memory backend and a real PostgreSQL. They empty the `forwards` table, so they refuse a database whose name doesn't end in `_test` (`ENCAMINHA_TEST_DB_NAME`, default `encaminha_test`):
 
 ```sh
 docker run -d --rm --name encaminha-pg -p 55433:5432 -e POSTGRES_PASSWORD=admin postgres:17-alpine
-docker exec encaminha-pg psql -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha"
-docker exec -i encaminha-pg psql -U postgres -d encaminha < schema.sql
+docker exec encaminha-pg psql -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha_test"
+docker exec -i encaminha-pg psql -U postgres -d encaminha_test < schema.sql
 ENCAMINHA_TEST_DB_HOST=127.0.0.1 ENCAMINHA_TEST_DB_PORT=55433 go test -p 1 -race ./...
 docker rm -f encaminha-pg
 ```

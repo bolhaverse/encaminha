@@ -150,7 +150,9 @@ func testDB(t *testing.T) *store {
 	if host == "" {
 		t.Skip("ENCAMINHA_TEST_DB_HOST not set (a PostgreSQL with schema.sql applied, user/password encaminha)")
 	}
-	c := config{dbHost: host, dbPort: envOr("ENCAMINHA_TEST_DB_PORT", "5432"), dbUser: "encaminha", dbPassword: "encaminha", dbName: "encaminha", dbSSLMode: "disable"}
+	name := envOr("ENCAMINHA_TEST_DB_NAME", "encaminha_test")
+	mustBeTestDB(t, name)
+	c := config{dbHost: host, dbPort: envOr("ENCAMINHA_TEST_DB_PORT", "5432"), dbUser: "encaminha", dbPassword: "encaminha", dbName: name, dbSSLMode: "disable"}
 	db, err := openStore(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +165,15 @@ func testDB(t *testing.T) *store {
 	}
 	t.Cleanup(db.pool.Close)
 	return db
+}
+
+// mustBeTestDB: the tests empty the forwards table, so they refuse a database
+// whose name doesn't end in _test (a real install's, reached by mistake).
+func mustBeTestDB(t *testing.T, name string) {
+	t.Helper()
+	if !strings.HasSuffix(name, "_test") {
+		t.Fatalf("refusing database %q: the tests delete every forward; use a database whose name ends in _test", name)
+	}
 }
 
 func envOr(k, d string) string {

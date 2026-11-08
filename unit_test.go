@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -222,5 +224,33 @@ func TestConfig(t *testing.T) {
 		if _, err := loadConfig(); err == nil {
 			t.Errorf("%s=%q accepted", k, v)
 		}
+	}
+}
+
+// TestNoInlineScriptOrStyle: the CSP allows only same-origin scripts and
+// styles, so nothing inline may appear in a template (it would be blocked).
+func TestNoInlineScriptOrStyle(t *testing.T) {
+	inline := regexp.MustCompile(`(?i)<style|\sstyle=|\son[a-z]+=|javascript:`)
+	script := regexp.MustCompile(`(?i)<script[^>]*>`)
+	files, err := fs.Glob(templateFS, "templates/*.html")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("templates: %v %v", files, err)
+	}
+	for _, f := range files {
+		b, err := templateFS.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := inline.Find(b); m != nil {
+			t.Errorf("%s: inline script or style %q", f, m)
+		}
+		for _, tag := range script.FindAll(b, -1) {
+			if !strings.Contains(strings.ToLower(string(tag)), "src=") {
+				t.Errorf("%s: inline script %q", f, tag)
+			}
+		}
+	}
+	if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "unsafe-eval") {
+		t.Errorf("CSP allows inline code: %s", csp)
 	}
 }
