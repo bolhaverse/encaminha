@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -233,12 +234,26 @@ func backendEnv(name string) func(string) string {
 	return func(key string) string { return os.Getenv(prefix + key) }
 }
 
+// healthURL is the /healthz URL of a server listening on listen (":8080", "0.0.0.0:8080",
+// "[::]:8080", "127.0.0.1:8080", "8080"): a wildcard or empty host is probed on loopback.
+func healthURL(listen string) string {
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		host, port = "", strings.TrimPrefix(listen, ":")
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/healthz"
+}
+
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe the local server and exit")
 	reconcileOnce := flag.Bool("reconcile", false, "run the reconciliation once, print the report and exit")
 	flag.Parse()
 	if *healthcheck {
-		resp, err := http.Get("http://127.0.0.1" + env("ENCAMINHA_LISTEN", ":8080") + "/healthz")
+		resp, err := http.Get(healthURL(env("ENCAMINHA_LISTEN", ":8080")))
 		if err != nil || resp.StatusCode != http.StatusOK {
 			os.Exit(1)
 		}

@@ -3,6 +3,10 @@
 All notable changes to encaminha. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/encaminha:<version>-<build>`.
 
+## 0.1.2 — 2026-11-08
+
+- The container health check now works when `ENCAMINHA_LISTEN` names a host, such as `0.0.0.0:8080` or `[::]:8080`; before, only the `:8080` form passed.
+
 ## 0.1.1 — 2026-11-07
 
 Fixes from the security review before the first release.

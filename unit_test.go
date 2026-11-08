@@ -287,3 +287,19 @@ func TestEveryCriterionHasLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthURL(t *testing.T) {
+	for listen, want := range map[string]string{
+		":8080":          "http://127.0.0.1:8080/healthz",
+		"0.0.0.0:8080":   "http://127.0.0.1:8080/healthz",
+		"[::]:8080":      "http://127.0.0.1:8080/healthz",
+		"127.0.0.1:9000": "http://127.0.0.1:9000/healthz",
+		"[::1]:8080":     "http://[::1]:8080/healthz",
+		"10.0.0.5:8080":  "http://10.0.0.5:8080/healthz",
+		"8080":           "http://127.0.0.1:8080/healthz",
+	} {
+		if got := healthURL(listen); got != want {
+			t.Errorf("healthURL(%q) = %q, want %q", listen, got, want)
+		}
+	}
+}
