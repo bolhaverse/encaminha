@@ -1,10 +1,13 @@
 {{template "head" .}}
-<h1>{{tr .T "lede" .Domain .InstanceHost}}</h1>
-<p class="lede">{{tr .T "how" .Domain .InstanceHost .Domain}}</p>
-<p><a class="button" href="/login">{{tr .T "signin" .InstanceHost}}</a></p>
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.hero}} <em>@{{.Domain}}</em></h1>
+  <p class="lede">{{tr .T "lede" .Domain .InstanceHost}} {{tr .T "how" .Domain .InstanceHost .Domain}}</p>
+  <p><a class="btn" href="/login">{{tr .T "signin" .InstanceHost}}</a></p>
+</section>
 {{template "rules" .}}
-<section>
-<h2>{{.T.steps_title}}</h2>
+<div class="cat"><h2>{{.T.steps_title}}</h2><div class="rule"></div></div>
+<div class="card prose">
 <ol class="steps">
   <li>{{tr .T "step_1" .InstanceHost}}</li>
   <li>{{.T.step_2}}</li>
@@ -12,6 +15,6 @@
   <li>{{.T.step_4}}</li>
 </ol>
 <p class="note">{{.T.keep}}</p>
-</section>
+</div>
 <p class="note">{{.T.privacy}}</p>
 {{template "foot" .}}

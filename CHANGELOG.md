@@ -3,6 +3,10 @@
 All notable changes to encaminha. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/encaminha:<version>-<build>`.
 
+## 0.2.0 — 2026-11-08
+
+- **The bolha.io look**, from `open/gcn/ui` (`assets/style.css`, a synced copy, and `VISUAL.md`), like numeros, atualiza and id: light and dark from the system, system fonts, a header with the bubble, "Your e-mail **@bolha.us**" as the heading, rules and steps in cards, the activation in a highlighted card, the criteria with ✓/✗ in the shared colours, pill buttons and the footer "version · source code · part of bolha.io". The IBM Plex webfonts and the artefatos stylesheet are gone; nothing changes in how the forward works.
+
 ## 0.1.2 — 2026-11-08
 
 - The container health check now works when `ENCAMINHA_LISTEN` names a host, such as `0.0.0.0:8080` or `[::]:8080`; before, only the `:8080` form passed.

@@ -1,11 +1,15 @@
 {{template "head" .}}
-<form method="post" action="/logout" class="session">
-  <input type="hidden" name="csrf" value="{{.CSRF}}">
-  <span>{{tr .T "signed_in_as" .Acct}}</span> <button type="submit" class="link">{{.T.logout}}</button>
-</form>
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.hero}} <em>@{{.Domain}}</em></h1>
+  <form method="post" action="/logout" class="stamp">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <i></i><span>{{tr .T "signed_in_as" .Acct}}</span> <button type="submit">{{.T.logout}}</button>
+  </form>
+</section>
 {{if .ActiveLine}}
-<section class="card ok">
-  <h1>{{.T.active_title}}</h1>
+<section class="card on pad">
+  <h2>{{.T.active_title}}</h2>
   <p class="lede">{{.ActiveLine}}</p>
   {{if .St.Active.Stale}}<p class="note">{{.T.stale}}</p>{{end}}
   {{range .Legacy}}<p class="note">{{.}}</p>{{end}}
@@ -19,8 +23,8 @@
 {{range .Legacy}}<p class="note">{{.}}</p>{{end}}
 {{if .Problem}}<p class="flash err">{{.Problem}}</p>{{end}}
 {{if .Confirm}}
-<section class="card">
-  <h1>{{.T.confirm_title}}</h1>
+<section class="card on pad">
+  <h2>{{.T.confirm_title}}</h2>
   <p class="lede">{{.Confirm}}</p>
   <p><strong>{{.T.confirm_q}}</strong></p>
   <form method="post" action="/on">
@@ -32,8 +36,8 @@
 </section>
 {{end}}
 {{if not .St.Blocked}}
-<section>
-<h2>{{.T.checks_title}}</h2>
+<div class="cat"><h2>{{.T.checks_title}}</h2><div class="rule"></div></div>
+<div class="card prose">
 <ul class="checks">{{range .Items}}
   <li class="{{if .OK}}yes{{else}}no{{end}}"><span class="mark" aria-hidden="true">{{if .OK}}✓{{else}}✗{{end}}</span>
     <span>{{.Label}}{{if .Detail}} <span class="detail">— {{.Detail}}</span>{{end}}</span>
@@ -41,7 +45,7 @@
 </ul>
 {{if not .St.Eligible}}<p>{{.T.not_yet}}</p>{{end}}
 <p class="note">{{.T.rules_active}}</p>
-</section>
+</div>
 {{end}}
 {{end}}
 <p class="note">{{.T.keep}}</p>
