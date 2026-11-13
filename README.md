@@ -13,6 +13,22 @@ An e-mail address for the people of a Mastodon instance. Once an account meets a
 - A reconciliation keeps forwards in line with accounts: it follows a new e-mail, ends the forward of a suspended, limited, disabled or deleted account, and follows a renamed account while the old address keeps delivering for 30 days
 - Mail servers are modules ("backends"). The first is [Poste.io](https://poste.io); writing another is a single Go file plus the shared contract tests
 
+## Contents
+
+- [Testing and security](#testing-and-security)
+- [Architecture](#architecture)
+- [Criteria and rules](#criteria-and-rules)
+- [Configuration](#configuration)
+- [Setting up the instance side](#setting-up-the-instance-side)
+- [Backends](#backends)
+- [Database](#database)
+- [Security notes](#security-notes)
+- [Versions](#versions)
+- [Deploy notes](#deploy-notes)
+- [Development](#development)
+- [License](#license)
+- [Bot account](#bot-account)
+
 ## Testing and security
 
 This app creates addresses on a mail server with an admin credential, so it is tested against the cases that would hurt: replacing an address that isn't its own, removing one, or forwarding to an e-mail the person didn't confirm. What is done today (2026-11-07):
