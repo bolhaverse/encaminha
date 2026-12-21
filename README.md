@@ -33,7 +33,7 @@ An e-mail address for the people of a Mastodon instance. Once an account meets a
 
 This app creates addresses on a mail server with an admin credential, so it is tested against the cases that would hurt: replacing an address that isn't its own, removing one, or forwarding to an e-mail the person didn't confirm. What is done today (2026-11-07):
 
-**Every pipeline.** GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml), plus the shared security stage from `open/gcn/ci-templates`, file `security.yml`) runs on every push. The test job runs on every pipeline; the security stage on every merge request and every push to `main`; the image is built and published only from `main`.
+**Every pipeline.** GitLab CI ([`.gitlab-ci.yml`](.gitlab-ci.yml), plus the shared security stage from `open/base/ci-templates`, file `security.yml`) runs on every push. The test job runs on every pipeline; the security stage on every merge request and every push to `main`; the image is built and published only from `main`.
 
 - Blocking (the pipeline fails and no image is published):
   - `go vet`, a `gofmt` check, and the full test suite against a real PostgreSQL 17;

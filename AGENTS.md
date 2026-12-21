@@ -61,7 +61,7 @@ with `t.Log` in the test you are changing and run it with `-v -run TestName`.
 | `store.go` | queries; `locked` (per-account advisory lock), `lease`, `audit`/`auditEntry` |
 | `mastodon.go` | the instance: OAuth, `verify_credentials`, revoke, admin accounts API (bodies capped) |
 | `crypto.go` | `sealer`: AES-GCM cookies bound to the cookie name, `emailTag` (HMAC) |
-| `i18n.go` | every text, in `pt-BR` and `en`; `templates/` the pages; `assets/style.css` (copy from open/gcn/ui, never edited here) and `assets/encaminha.css` |
+| `i18n.go` | every text, in `pt-BR` and `en`; `templates/` the pages; `assets/style.css` (copy from open/base/ui, never edited here) and `assets/encaminha.css` |
 | `backend/` | the `Backend` contract, `CheckAddress`/`CheckForward`/`CheckTarget`; `backend/backendtest` the shared contract tests |
 | `backends/posteio`, `backends/memory` | the Poste.io backend and the in-memory one (dev and tests; left out of the image with `-tags no_memory`); `backends/all` compiles them in |
 | `version.go`, `internal/relnotes` | `VERSION` + build → version, `CHANGELOG.md` → `/release-notes` |
