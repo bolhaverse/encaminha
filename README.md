@@ -315,7 +315,7 @@ ENCAMINHA_DOMAIN=example.social go test ./backends/posteio -run Live -v
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
 
 ## Bot account
 
