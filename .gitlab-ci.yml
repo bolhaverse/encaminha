@@ -5,17 +5,41 @@ include:
   - project: 'open/base/ci-templates'
     file: '/security.yml'
     ref: main
+  # go:race: the tests with -race and -shuffle=on, coverage and the JUnit report (ci-templates)
+  - project: 'open/base/ci-templates'
+    file: '/go-test.yml'
+    ref: main
 stages: [security, test, build]
 
 test:
   stage: test
-  # Debian, not alpine: the race detector needs cgo and a C compiler.
-  image: golang:1.27
+  image: golang:1.27-alpine
   services:
     - name: postgres:17-alpine
       alias: postgres
   variables:
-    CGO_ENABLED: "1"
+    CGO_ENABLED: "0"
+    POSTGRES_PASSWORD: admin
+    PGPASSWORD: admin
+    ENCAMINHA_TEST_DB_HOST: postgres
+  before_script:
+    - apk add --no-cache postgresql17-client
+    - until pg_isready -h postgres -U postgres; do sleep 1; done
+    - psql -h postgres -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha_test"
+    - psql -h postgres -U postgres -d encaminha_test -v ON_ERROR_STOP=1 -f schema.sql
+  script:
+    - go vet ./...
+    - test -z "$(gofmt -l .)"
+    - go test -p 1 ./...
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+    - "$(go env GOPATH)/bin/govulncheck ./..."
+
+# the same databases as the test job, for the shared go:race
+go:race:
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
+  variables:
     POSTGRES_PASSWORD: admin
     PGPASSWORD: admin
     ENCAMINHA_TEST_DB_HOST: postgres
@@ -24,12 +48,6 @@ test:
     - until pg_isready -h postgres -U postgres; do sleep 1; done
     - psql -h postgres -U postgres -c "CREATE ROLE encaminha LOGIN PASSWORD 'encaminha'" -c "CREATE DATABASE encaminha_test"
     - psql -h postgres -U postgres -d encaminha_test -v ON_ERROR_STOP=1 -f schema.sql
-  script:
-    - go vet ./...
-    - test -z "$(gofmt -l .)"
-    - go test -p 1 -race ./...
-    - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-    - "$(go env GOPATH)/bin/govulncheck ./..."
 
 build:
   stage: build
