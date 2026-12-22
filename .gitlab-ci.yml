@@ -10,7 +10,7 @@ stages: [security, test, build]
 test:
   stage: test
   # Debian, not alpine: the race detector needs cgo and a C compiler.
-  image: golang:1.26
+  image: golang:1.27
   services:
     - name: postgres:17-alpine
       alias: postgres
@@ -28,7 +28,7 @@ test:
     - go vet ./...
     - test -z "$(gofmt -l .)"
     - go test -p 1 -race ./...
-    - go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
     - "$(go env GOPATH)/bin/govulncheck ./..."
 
 build:
