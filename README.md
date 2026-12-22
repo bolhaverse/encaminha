@@ -156,6 +156,7 @@ All configuration is in environment variables. See `.env.example`.
 | `ENCAMINHA_RECONCILE_EVERY` | no | `6h` | `0` turns it off; at least `10m` |
 | `ENCAMINHA_RENAME_GRACE` | no | `720h` | How long an old address keeps delivering after a rename; `0` removes it at once |
 | `ENCAMINHA_LISTEN` | no | `:8080` | |
+| `ENCAMINHA_METRICS_LISTEN` | no | off | Where `/metrics` (Prometheus) listens, like `:9090`: a port of its own, with no sign-in. Never publish it. |
 | `ENCAMINHA_LANG` | no | `pt-BR` | Page language when the browser doesn't say (`pt-BR` or `en`) |
 | `ENCAMINHA_TIMEZONE` | no | `America/Sao_Paulo` | For the dates shown on the pages |
 

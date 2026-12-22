@@ -3,6 +3,13 @@
 All notable changes to encaminha. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/encaminha:<version>-<build>`.
 
+## 0.3.0 — 2026-12-22
+
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it can take requests (its database answers and it is not stopping).
+- On a stop or an update, the app first says it is leaving, so no new request reaches it.
+- `/metrics` for Prometheus, on a port of its own: `ENCAMINHA_METRICS_LISTEN` (e.g. `:9090`), off by default.
+- The log is one JSON object per line, plain text on a terminal.
+
 ## 0.2.0 — 2026-11-08
 
 - **The bolha.io look**, from `open/gcn/ui` (`assets/style.css`, a synced copy, and `VISUAL.md`), like numeros, atualiza and id: light and dark from the system, system fonts, a header with the bubble, "Your e-mail **@bolha.us**" as the heading, rules and steps in cards, the activation in a highlighted card, the criteria with ✓/✗ in the shared colours, pill buttons and the footer "version · source code · part of bolha.io". The IBM Plex webfonts and the artefatos stylesheet are gone; nothing changes in how the forward works.

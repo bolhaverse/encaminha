@@ -24,6 +24,9 @@ import (
 
 	"gitlab.gutocarvalho.net/open/bolha/encaminha/backend"
 	_ "gitlab.gutocarvalho.net/open/bolha/encaminha/backends/all"
+
+	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 )
 
 //go:embed templates/*.html
@@ -31,8 +34,6 @@ var templateFS embed.FS
 
 //go:embed assets
 var assetFS embed.FS
-
-const drainTimeout = 20 * time.Second
 
 type config struct {
 	listen               string
@@ -58,6 +59,8 @@ type config struct {
 	dbPassword           string
 	dbName               string
 	dbSSLMode            string
+
+	metrics metrics.Config // the /metrics listener; off when empty
 }
 
 func env(key, fallback string) string {
@@ -142,6 +145,10 @@ func loadConfig() (config, error) {
 		dbName:               env("ENCAMINHA_DB_NAME", "encaminha"),
 		dbSSLMode:            env("ENCAMINHA_DB_SSLMODE", "require"),
 		reserved:             map[string]bool{},
+	}
+	c.metrics.Listen = os.Getenv("ENCAMINHA_METRICS_LISTEN")
+	if c.metrics.Check() != nil {
+		return c, fmt.Errorf("ENCAMINHA_METRICS_LISTEN must be host:port or :port, got %q", c.metrics.Listen)
 	}
 	var err error
 	if c.mastodonClientSecret == "" {
@@ -259,13 +266,16 @@ func main() {
 		}
 		return
 	}
+	if !*reconcileOnce { // -reconcile is a command a person runs: plain text
+		logkit.Init("encaminha", version) // one JSON object per line from here on
+	}
 	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	be, err := backend.New(cfg.backend, backend.Config{Domain: cfg.domain, Getenv: backendEnv(cfg.backend)})
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	if cfg.backend == "memory" {
 		log.Print("WARNING: memory backend: nothing is delivered and everything is lost on restart (development only)")
@@ -273,10 +283,10 @@ func main() {
 	ctx := context.Background()
 	db, err := openStore(ctx, cfg)
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	if err := db.check(ctx); err != nil {
-		log.Fatalf("database: %v (was schema.sql applied?)", err)
+		logkit.Fatal(fmt.Errorf("database: %w (was schema.sql applied?)", err))
 	}
 	api := &mastodon{
 		base: cfg.instance, clientID: cfg.mastodonClientID, clientSecret: cfg.mastodonClientSecret,
@@ -288,19 +298,22 @@ func main() {
 		rep, err := svc.reconcile(ctx)
 		fmt.Println(rep)
 		if err != nil {
-			log.Fatal(err)
+			logkit.Fatal(err)
 		}
 		return
 	}
 	tmpl, err := parseTemplates()
 	if err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 	s := newServer(cfg, tmpl, svc)
 	log.Printf("encaminha %s listening on %s: %s, addresses @%s, backend %s", version, cfg.listen, cfg.baseURL, cfg.domain, cfg.backend)
+	s.probes.Check("database", db.pool.Ping)
+	m := s.newMetrics()
+	m.Health(health(map[string]func(context.Context) error{"database": db.pool.Ping}))
 	srv := &http.Server{
 		Addr:              cfg.listen,
-		Handler:           s.routes(),
+		Handler:           m.HTTP(s.routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -312,20 +325,12 @@ func main() {
 	if cfg.reconcileEvery > 0 {
 		go svc.reconcileLoop(stop, cfg.reconcileEvery)
 	}
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-stop.Done()
-		done, cancel := context.WithTimeout(ctx, drainTimeout)
-		defer cancel()
-		if err := srv.Shutdown(done); err != nil {
-			log.Printf("shutdown: %v", err)
-		}
-	}()
-	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+	if err := m.Start(stop, cfg.metrics.Listen); err != nil {
+		logkit.Fatal(err)
 	}
-	<-drained
+	if err := s.probes.Serve(stop, srv); err != nil { // returns after the requests in flight end
+		logkit.Fatal(err)
+	}
 }
 
 func parseTemplates() (*template.Template, error) {

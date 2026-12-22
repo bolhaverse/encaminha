@@ -54,6 +54,7 @@ with `t.Log` in the test you are changing and run it with `-v -run TestName`.
 | File | What |
 |---|---|
 | `main.go` | config from env (`loadConfig`, `defaultReserved`, `_FILE` secrets), HTTP server timeouts, `-reconcile`, `-healthcheck` |
+| `ops.go`, `ops_test.go` | `/metrics`, `/livez`, `/readyz`, the stop and JSON logs (goweb `metrics`, `probe`, `logkit`; its decisions 0018, 0020): `/metrics` only on the ENCAMINHA_METRICS_LISTEN listener, never on the app's port |
 | `server.go` | routes, cookies, sign-in (`handleLogin`, `handleCallback`), `postSession` (origin + CSRF), `allow` (limits), `securityHeaders`/`csp` |
 | `service.go` | `status` (the account page), `activate`, `deactivate`, `availability`, `give`/`claim`/`create` |
 | `reconcile.go` | `reconcile`, `sweep` (forwards found on the mail server), the brake on mass removals |

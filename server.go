@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -11,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/bolha/encaminha/internal/relnotes"
 )
 
@@ -39,10 +39,12 @@ type server struct {
 
 	mu      sync.Mutex
 	actions map[string][]time.Time
+
+	probes *probe.Probes // /livez, /readyz and the stop
 }
 
 func newServer(cfg config, tmpl *template.Template, svc *service) *server {
-	return &server{cfg: cfg, tmpl: tmpl, svc: svc, now: time.Now, actions: map[string][]time.Time{}}
+	return &server{probes: probe.New(), cfg: cfg, tmpl: tmpl, svc: svc, now: time.Now, actions: map[string][]time.Time{}}
 }
 
 // session is the signed-in account, kept sealed in the browser.
@@ -62,7 +64,8 @@ type pendingLogin struct {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.handleHealth)
+	s.probes.Register(mux)                       // /livez and /readyz
+	mux.Handle("GET /healthz", s.probes.Ready()) // the old name; it already looked at what the app needs
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, "User-agent: *\nAllow: /$\nDisallow: /\n")
@@ -81,16 +84,6 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /release-notes", s.handleNotes)
 	mux.Handle("GET /release-notes.json", relnotes.JSONHandler("encaminha", version, releases))
 	return securityHeaders(mux)
-}
-
-func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	defer cancel()
-	if err := s.svc.db.pool.Ping(ctx); err != nil {
-		http.Error(w, "database", http.StatusServiceUnavailable)
-		return
-	}
-	fmt.Fprintln(w, "ok")
 }
 
 const csp = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; " +
